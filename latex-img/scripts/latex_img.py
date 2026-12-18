@@ -15,7 +15,9 @@ Cara pakai:
   python3 latex_img.py --tex 'Diketahui $f(x)=3x^2+2x$.' --wrap 600 --bg white -o soal.png
   python3 latex_img.py --tex-file soal.txt --wrap 600 --bg white -o soal.png
 
-Keluaran: file gambar + JSON di stdout: {"output","mode","engine","errors","size","baseline"}.
+Keluaran: file gambar + JSON di stdout: {"output","mode","engine","errors","notes","size","em_px",
+"baseline","depth"}. baseline/depth (px, hanya mode math) dipakai untuk menyejajarkan rumus sebaris
+dengan teks: CSS vertical-align:-depth px, atau posisi run Word turun sebesar depth.
 """
 import sys, os, re, json, shutil, subprocess, tempfile, urllib.parse
 
@@ -148,9 +150,11 @@ PREAMBLE = r"""\documentclass[border=3pt,varwidth=%(width)s]{standalone}
 
 def build_doc(content, mode, display, width_pt, align, fg, engine, center_disp=True):
     if mode == "math":
-        body = f"$\\displaystyle {content}$" if display else f"${content}$"
+        inner = f"$\\displaystyle {content}$" if display else f"${content}$"
         if re.match(r"\s*\\begin\{(align|gather|multline|equation)\*?\}", content):
-            body = f"$\\displaystyle {env_to_inner(content)}$"
+            inner = f"$\\displaystyle {env_to_inner(content)}$"
+        # ukur kotak rumus agar garis dasar (baseline) bisa dilaporkan
+        body = ("\\sbox0{" + inner + "}\\typeout{LXBOX=\\the\\ht0,\\the\\dp0}\\usebox0")
     else:
         body = text_to_latex(content)
     al = {"left": "\\raggedright", "center": "\\centering", "right": "\\raggedleft"}.get(align, "\\raggedright")
@@ -159,9 +163,9 @@ def build_doc(content, mode, display, width_pt, align, fg, engine, center_disp=T
     else:
         pkgs = "\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}"
     if center_disp:
-        dispdef = r"\newcommand{\dispblock}[1]{\par\vspace{0.35em}{\centering$\displaystyle #1$\par}\vspace{0.35em}\noindent}"
+        dispdef = r"\newcommand{\dispblock}[1]{\par\vspace{0.35em}{\centering\mbox{$\displaystyle #1$}\par}\vspace{0.35em}\noindent}"
     else:
-        dispdef = r"\newcommand{\dispblock}[1]{\par\vspace{0.35em}\noindent$\displaystyle #1$\par\vspace{0.35em}\noindent}"
+        dispdef = r"\newcommand{\dispblock}[1]{\par\vspace{0.35em}\noindent\mbox{$\displaystyle #1$}\par\vspace{0.35em}\noindent}"
     return PREAMBLE % dict(width=f"{width_pt:.1f}pt", engine_pkgs=pkgs, fg=",".join(map(str, fg)),
                            align=al, body=body, dispdef=dispdef)
 
@@ -225,13 +229,15 @@ def _compile(doc, engine, dpi):
         logp = os.path.join(work, "d.log")
         log = open(logp, encoding="utf-8", errors="replace").read() if os.path.exists(logp) else r.stdout
         errs = latex_errors(log)
+        m = re.search(r"LXBOX=([\d.]+)pt,([\d.]+)pt", log)
+        dims = (float(m.group(1)), float(m.group(2))) if m else None
         if not os.path.exists(os.path.join(work, "d.pdf")):
-            return None, errs or ["LaTeX gagal menghasilkan PDF"]
+            return None, errs or ["LaTeX gagal menghasilkan PDF"], None
         subprocess.run(["pdftocairo", "-png", "-r", f"{dpi:.2f}", "-transp", "-singlefile", "d.pdf", "out"],
                        cwd=work, check=True, capture_output=True)
         im = Image.open(os.path.join(work, "out.png")).convert("RGBA")
         im.load()
-        return im, errs
+        return im, errs, dims
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -243,21 +249,27 @@ def render_latex(tex, mode, display, size, wrap_px, align, fg, engine):
         width_pt = wrap_px * 72.27 / dpi
     elif has_disp or align in ("center", "right"):
         # tahap 1: ukur lebar alami tanpa pemusatan
-        im0, _ = _compile(build_doc(tex, mode, display, 2000.0, "left", fg, engine, center_disp=False), engine, dpi)
+        im0, _, _ = _compile(build_doc(tex, mode, display, 2000.0, "left", fg, engine, center_disp=False), engine, dpi)
         bb = im0.getchannel("A").getbbox() if im0 is not None else None
         width_pt = ((bb[2] - bb[0]) * 72.27 / dpi + 4.0) if bb else 2000.0
     else:
         width_pt = 2000.0
-    im, errs = _compile(build_doc(tex, mode, display, width_pt, align, fg, engine), engine, dpi)
+    im, errs, dims = _compile(build_doc(tex, mode, display, width_pt, align, fg, engine), engine, dpi)
     if im is None:
-        return None, errs
+        return None, errs, None
+    baseline_full = None
+    if dims:   # standalone border=3pt; garis dasar = tinggi halaman - (border + kedalaman)
+        baseline_full = im.height - (3.0 + dims[1]) * dpi / 72.27
     bbox = im.getchannel("A").getbbox()
+    baseline = None
     if bbox:
         if wrap_px or width_pt < 2000.0:   # pertahankan perataan: potong vertikal saja + tepi kiri/kanan kotak
             im = im.crop((bbox[0], bbox[1], bbox[2], bbox[3]))
         else:
             im = im.crop(bbox)
-    return im, errs
+        if baseline_full is not None:
+            baseline = baseline_full - bbox[1]
+    return im, errs, baseline
 
 
 def render_mathtext(tex, mode, display, size, wrap_px, align, fg):
@@ -287,16 +299,19 @@ def render_mathtext(tex, mode, display, size, wrap_px, align, fg):
     return (im.crop(bb) if bb else im), errs
 
 
-def compose(im, params, size, bg, show_err, errs):
+def compose(im, params, size, bg, show_err, errs, baseline=None):
     pad = params.get("pad")
     pad = int(round(float(pad))) if pad not in (None, "") else int(round(0.25 * size))
     W = params.get("w"); H = params.get("h"); fit = str(params.get("fit", "0")) == "1"
     W = int(float(W)) if W not in (None, "") else None
     H = int(float(H)) if H not in (None, "") else None
+    k = 1.0
     if W or H:
         cw = (W or im.width + 2 * pad) - 2 * pad; ch = (H or im.height + 2 * pad) - 2 * pad
         k = min(cw / im.width, ch / im.height)
-        if k < 1 or fit:
+        if not (k < 1 or fit):
+            k = 1.0
+        if k != 1.0:
             im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
         canvas_w, canvas_h = W or im.width + 2 * pad, H or im.height + 2 * pad
     else:
@@ -321,7 +336,8 @@ def compose(im, params, size, bg, show_err, errs):
         d = ImageDraw.Draw(canvas); y = canvas_h
         for e in err_lines:
             d.text((pad, y), e, fill=(198, 40, 40, 255), font=font); y += max(11, int(size * 0.45)) + 4
-    return canvas, oy
+    base_c = None if baseline is None else oy + baseline * k
+    return canvas, base_c, canvas_h
 
 
 def save(canvas, out, fmt, bg):
@@ -377,9 +393,9 @@ def run(params, out):
 
     tex = normalize_unicode(tex)
     engine = pick_engine(tex)
-    im = None
+    im, baseline = None, None
     if engine:
-        im, e2 = render_latex(tex, mode, display, size, wrap, align, fg, engine)
+        im, e2, baseline = render_latex(tex, mode, display, size, wrap, align, fg, engine)
         errs += e2
     else:
         im, e3 = render_mathtext(tex, mode, display, size, wrap, align, fg)
@@ -387,10 +403,14 @@ def run(params, out):
         notes.append("LaTeX tidak terpasang: memakai mesin cadangan matplotlib mathtext (tanpa align/cases/matriks)")
     if im is None:
         im = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-    canvas, oy = compose(im, params, size, bg, show_err, errs)
+    canvas, base_c, body_h = compose(im, params, size, bg, show_err, errs, baseline)
     save(canvas, out, fmt, bg)
-    return {"output": out, "mode": mode, "engine": engine, "errors": errs, "notes": notes,
-            "size": list(canvas.size)}
+    res = {"output": out, "mode": mode, "engine": engine, "errors": errs, "notes": notes,
+           "size": list(canvas.size), "em_px": size, "baseline": None, "depth": None}
+    if base_c is not None:   # hanya mode math: jarak garis dasar dari atas, dan bagian di bawah garis dasar (px)
+        res["baseline"] = round(base_c, 2)
+        res["depth"] = round(body_h - base_c, 2)
+    return res
 
 
 def parse_query(q):
