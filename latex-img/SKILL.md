@@ -1,174 +1,127 @@
 ---
-name: latex-img
-description: Merender rumus LaTeX atau teks bercampur rumus menjadi gambar (PNG/JPG/WebP/GIF) secara LOKAL dengan scripts/latex_img.py (pdflatex/xelatex, cadangan matplotlib), tanpa internet atau API taraka.id. Gunakan untuk rumus di soal, LKS, modul, slide, DOCX, HTML, atau chat.
+name: latex-image
+description: Merender rumus, persamaan, dan ekspresi matematika LaTeX menjadi gambar (PNG/JPG/WebP/GIF) secara lokal menggunakan scripts/latex_img.py (pdflatex/xelatex dengan cadangan matplotlib mathtext) tanpa internet atau API taraka.id. Gunakan saat pengguna meminta gambar rumus matematika untuk disisipkan ke dalam dokumen HTML, DOCX, slide, LKS, modul, atau chat, dengan prinsip merender bagian rumusnya saja sementara teks narasi tetap ditulis secara native di dokumen tujuan.
 ---
 
-# Merender Teks & Rumus Matematika (LaTeX lokal)
+# LaTeX Image
 
-Skill ini mengubah rumus LaTeX, atau teks berisi rumus, menjadi file gambar.
-Rendernya dikerjakan oleh skrip **`scripts/latex_img.py`** di folder skill ini, memakai LaTeX yang terpasang (`pdflatex`/`xelatex` + `pdftocairo`).
-**Tidak perlu jaringan** dan tidak memanggil API `taraka.id`.
-Bila LaTeX tidak tersedia, skrip otomatis memakai **matplotlib mathtext** dengan fitur terbatas.
+Skill ini mengubah rumus, persamaan, atau ekspresi matematika LaTeX menjadi file gambar (PNG/JPG/WebP/GIF) secara lokal menggunakan skrip `scripts/latex_img.py`. Tidak memerlukan koneksi internet maupun API `taraka.id`.
 
-Parameter, penanda rumus, dan perilakunya sama dengan endpoint lama `https://taraka.id/ggb/latex.php`. URL lama pun bisa langsung diberikan ke skrip.
+Mesin utamanya menggunakan `pdflatex` atau `xelatex` dengan `pdftocairo`. Jika LaTeX tidak tersedia di lingkungan eksekusi, skrip otomatis beralih ke cadangan `matplotlib` mathtext (dengan fitur terbatas).
 
-> **Kapan tidak perlu gambar:** bila keluarannya sendiri dibuat dengan LaTeX (PDF lewat pdflatex) atau berupa HTML yang bisa memuat KaTeX/MathJax, tulis rumusnya langsung di sana.
-> Skill ini untuk tempat yang butuh **file gambar**: DOCX, PPTX, kanvas, email, chat, atau gambar soal.
+Parameter, penanda rumus, dan perilakunya kompatibel dengan endpoint `https://taraka.id/ggb/latex.php`, sehingga query string atau URL lama tetap bisa dipakai.
 
----
+## Prinsip Utama: Render Rumus Saja, Teks Narasi Tetap Native
 
-## 1. Cara Menjalankan
+Untuk dokumen **HTML, DOCX, PPTX, LKS, atau modul**, tulis seluruh teks narasi soal dan pembahasan secara **native** (teks asli dokumen) agar teks tetap dapat diseleksi, diedit, dan mengikuti tipografi dokumen.
 
-Jalur skrip: `<folder skill ini>/scripts/latex_img.py`.
+- Gunakan `scripts/latex_img.py` dengan `"mode": "math"` **khusus untuk bagian rumus/persamaan/ekspresi matematikanya saja** (tanpa tanda `$`).
+- Bedakan antara **rumus sebaris (*inline*)** (`"display": "0"`, `"size": "20"` sampai `"22"`) dan **rumus blok (*display*)** (`"display": "1"`, `"size": "32"` sampai `"40"`).
+- Hanya gunakan `"mode": "text"` (teks bercampur rumus dalam satu gambar) jika pengguna secara eksplisit meminta seluruh kalimat/kartu soal dijadikan satu file gambar utuh (misalnya untuk dikirim langsung ke chat atau media sosial).
 
-```bash
-# Gaya 1: argumen langsung (tanpa encoding URL; pakai kutip tunggal agar $ dan \ aman di shell)
-python3 scripts/latex_img.py --tex 'Akar dari $x^2-5x+6=0$ adalah $x=2$ dan $x=3$.' --bg white -o kalimat.png
-python3 scripts/latex_img.py --tex '\frac{-b\pm\sqrt{b^2-4ac}}{2a}' --size 48 --bg white -o rumus.png
+## Kapan Digunakan
 
-# Gaya 2: teks panjang dari file (setara POST pada server lama; maksimal 20.000 karakter)
-python3 scripts/latex_img.py --tex-file soal.txt --wrap 600 --bg white -o soal.png
+- Membuat gambar rumus matematika sebaris (*inline*) atau rumus blok (*display*) untuk disisipkan ke DOCX, PPTX, HTML, atau chat.
+- Menghasilkan aset gambar rumus mandiri tanpa bergantung pada KaTeX, MathJax, atau server eksternal.
 
-# Gaya 3: query string / URL lama (aturan encoding pada Bagian 3 berlaku)
-python3 scripts/latex_img.py "tex=Sistem:%0A\begin{align*}2x%2By%26=5\\x-y%26=1\end{align*}&bg=white" -o sistem.png
+Catatan: jika keluaran akhir berupa dokumen LaTeX langsung atau halaman web yang sudah memuat KaTeX/MathJax, tulis rumus LaTeX langsung di sana tanpa perlu merender gambar.
+
+## 1. Cara Menjalankan di Lingkungan Gemini
+
+1. Pastikan skrip `scripts/latex_img.py` sudah dimuat (ambil melalui `skills:get_skill_resources` jika belum tersedia di direktori kerja).
+2. Jalankan langsung melalui lingkungan Python dengan memanggil fungsi `run(params, out_path)` atau `main(argv)`.
+
+Contoh merender **rumus blok (*display*)** dan **rumus sebaris (*inline*)**:
+
+```python
+import sys
+sys.path.insert(0, "scripts")
+from latex_img import run
+
+# 1. Rumus blok (berdiri sendiri, rata tengah)
+res_blok = run({
+    "tex": r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+    "mode": "math",
+    "display": "1",
+    "size": "34",
+    "bg": "white",
+    "format": "png",
+}, "rumus_blok.png")
+assert not res_blok["errors"], res_blok["errors"]
+
+# 2. Rumus sebaris (disisipkan di tengah kalimat)
+res_inline = run({
+    "tex": r"f(x) = x^2 - 2x - 3",
+    "mode": "math",
+    "display": "0",
+    "size": "20",
+    "bg": "white",
+    "format": "png",
+}, "rumus_inline.png")
+assert not res_inline["errors"], res_inline["errors"]
 ```
 
-- Keluaran: file gambar, ditambah satu baris JSON di stdout:
-  `{"output", "mode", "engine", "errors", "notes", "size"}`.
-  **`errors` kosong = sukses** (pengganti header `X-Latex-Errors`). `mode` berisi `text`/`math` (pengganti `X-Latex-Mode`). `engine` berisi `pdflatex`, `xelatex`, atau `mathtext`.
-- Format mengikuti ekstensi `-o` (`.png`, `.jpg`, `.webp`, `.gif`) atau `--format`.
-- Kebutuhan: `Pillow`, ditambah `pdflatex` (paket `amsmath`, `mathtools`, `gensymb`, `xcolor`, `standalone`, `varwidth`, `lmodern`) dan `pdftocairo` (poppler) untuk kualitas penuh.
-  Cek dengan `which pdflatex pdftocairo`. Bila tidak ada, cadangan mathtext butuh `matplotlib`.
+- Keluaran berupa file gambar serta dictionary/JSON: `{"output", "mode", "engine", "errors", "notes", "size"}`.
+- Nilai `errors` kosong berarti render berhasil.
+- `mode` menunjukkan `math` atau `text`; `engine` menunjukkan `pdflatex`, `xelatex`, atau `mathtext`.
+- Format gambar otomatis mengikuti ekstensi output (`.png`, `.jpg`, `.webp`, `.gif`) atau parameter `format`.
 
----
+## 2. Mode dan Penanda Rumus
 
-## 2. Mode & Penanda Rumus
+- **Mode `math` (disarankan sebagai default):** seluruh masukan dianggap satu ekspresi matematika utuh tanpa perlu membungkus dengan `$`.
+- **Mode `text` (opsional, hanya bila diminta satu gambar utuh):** aktif otomatis di mode `auto` bila terdapat penanda `$...$`, `\(...\)`, `\[...\]`, atau `\begin{equation|align|gather|multline}`.
 
-Mode `auto` (bawaan) bekerja seperti server lama:
-- **Teks (`text`)** bila ada minimal satu penanda: `$...$` yang tidak di-escape, `\(...\)`, `\[...\]`, atau `\begin{equation|align|gather|multline}`.
-- **Rumus (`math`)** bila tidak ada penanda sama sekali. Seluruh masukan dianggap satu rumus.
-- Paksa dengan `--mode text`, misalnya untuk teks biasa tanpa rumus, atau `--mode math`.
-
-| Penanda | Hasil |
+| Penanda (khusus mode `text`) | Hasil |
 |---|---|
-| `$...$` atau `\(...\)` | Rumus sebaris, tidak dipotong saat bungkus baris |
-| `$$...$$` atau `\[...\]` | Rumus terpisah: baris sendiri, rata tengah |
-| `\begin{equation}`…, `equation*` | Rumus terpisah |
-| `\begin{align*}`… (`align`, `gather`, `multline`) | Multibaris, diratakan pada `&` |
+| `$...$` atau `\(...\)` | Rumus sebaris, tidak terpotong saat bungkus baris |
+| `$$...$$` atau `\[...\]` | Rumus terpisah di baris sendiri, rata tengah |
+| `\begin{equation}` / `equation*` | Rumus terpisah |
+| `\begin{align*}` (`align`, `gather`, `multline`) | Multibaris, diratakan pada `&` |
 | `\$` | Simbol dolar biasa (mis. `\$5`) |
-| tanpa penanda | Satu rumus utuh |
 
----
-
-## 3. Parameter
+## 3. Daftar Parameter
 
 | Parameter | Fungsi | Bawaan |
 |---|---|---|
-| `tex` | Isi teks/rumus (alias `latex`, `q`, `eq`, `text`; atau `--tex-file`). Maks. 20.000 karakter | wajib |
-| `mode` | `auto`, `text`, `math` | `auto` |
-| `size` | Ukuran huruf dalam piksel per em (8–300) | `28` teks, `40` rumus |
-| `wrap` | Lebar baris maksimum (px, mode teks); kata turun baris otomatis | tanpa batas |
-| `align` | `left`, `center`, `right` (rumus display tetap di tengah) | `left` |
-| `display` | Mode rumus: `1` gaya display, `0` gaya sebaris (pecahan/Σ kecil) | `1` |
-| `color` | Warna huruf: nama (`navy`, `red`, …) atau hex (`#1f4e9c`) | hitam |
-| `bg` | Latar: nama/hex; kosong = transparan (putih untuk JPG). **Isi `white`** agar aman di tema gelap | transparan |
-| `pad` | Jarak tepi (px) | `0,25 × size` |
-| `w`, `h` | Kanvas tetap (px). Di mode teks, `w` jadi batas bungkus (`w − 2·pad`). Konten di tengah dan diperkecil bila tidak muat | menyesuaikan |
-| `fit` | `1` bersama `w`/`h`: konten diperbesar sampai memenuhi kanvas | `0` |
-| `format` | `png`, `jpg`, `webp`, `gif` | dari ekstensi `-o` |
-| `errors` | `0` = jangan cetak pesan error di gambar (tetap ada di JSON) | `1` |
+| `tex` | Isi ekspresi rumus (alias: `latex`, `q`, `eq`, `text`). Maks. 20.000 karakter | Wajib |
+| `mode` | `math` (rekomendasi), `auto`, `text` | `auto` |
+| `size` | Ukuran huruf dalam piksel per em (8 sampai 300) | `40` (rumus), `28` (teks) |
+| `display` | Mode rumus: `1` gaya display (blok), `0` gaya sebaris (*inline*) | `1` |
+| `wrap` | Lebar baris maksimum dalam piksel (khusus mode `text`) | Tanpa batas |
+| `align` | `left`, `center`, `right` (khusus mode `text`) | `left` |
+| `color` | Warna huruf: nama warna (`navy`, `red`, dll.) atau hex (`#1f4e9c`) | Hitam |
+| `bg` | Warna latar: nama/hex; kosong = transparan (putih untuk JPG). Gunakan `white` agar aman di tema gelap | Transparan |
+| `pad` | Jarak tepi (px) | `0.25 * size` |
+| `w`, `h` | Kanvas tetap (px) | Menyesuaikan |
+| `fit` | Set `1` bersama `w`/`h` agar konten diperbesar memenuhi kanvas | `0` |
+| `format` | `png`, `jpg`, `webp`, `gif` | Dari ekstensi output |
+| `errors` | Set `0` agar pesan error tidak dicetak di gambar (tetap ada di JSON) | `1` |
 
-**Encoding** hanya diperlukan pada gaya query string/URL: `+`→`%2B`, `&`→`%26`, `#`→`%23`, spasi→`%20`, baris baru→`%0A`.
-Pada gaya `--tex`/`--tex-file` tulis apa adanya. Baris baru yang sungguhan berarti pindah baris, dan baris kosong berarti paragraf baru.
-
----
+Saat memanggil `run(params, out)` lewat dictionary Python, tidak perlu URL encoding. Gunakan raw string Python (`r"..."`) agar backslash LaTeX (`\frac`, `\sqrt`, `\\`) tidak berubah menjadi escape character.
 
 ## 4. Sintaks yang Didukung
 
-Mesin LaTeX sungguhan, jadi semua yang ada di daftar server lama didukung, ditambah perintah standar `amsmath`/`amssymb`/`mathtools` lainnya.
+- **Mode matematika:** pecahan (`\frac`, `\dfrac`, `\tfrac`, `\cfrac`), `\binom`, `\sqrt[n]{x}`, operator (`\sum`, `\prod`, `\int`, `\lim`), kurung dinamis (`\left( \right)`), matriks dan `cases` (`pmatrix`, `bmatrix`, `cases`, `aligned`, `array`), aksen (`\hat`, `\vec`, `\overline`, `\underbrace`), simbol matematika standar, font (`\mathbb`, `\mathbf`, `\mathcal`, `\bm`), `\text{..}`, `\boxed{..}`.
+- **Unicode:** simbol seperti `α`, `β`, `θ`, `π`, `≤`, `≥`, `≠`, `±`, `×`, `°`, `∠`, `⊥`, `∞` otomatis dikonversi ke perintah LaTeX yang setara.
+- **Tidak didukung:** TikZ, `chemfig`, `siunitx`, `\newcommand`/`\def`, `\section`, `itemize`/`enumerate`, `tabular`, `\includegraphics`, `\cite`/`\ref`. Untuk diagram geometri atau grafik fungsi, gunakan skill **geogebra-image**.
+- **Catatan cadangan `mathtext`:** jika hasil JSON menunjukkan `"engine": "mathtext"`, fitur seperti `align`, `cases`, matriks, `\text`, `\textbf`, dan `\left...\right` multibaris tidak didukung. Sederhanakan rumus atau pecah menjadi beberapa gambar.
 
-**Mode teks**
-- Pindah baris: baris baru, `\\`, `\newline`. Paragraf: baris kosong atau `\par`.
-- Gaya: `\textbf`, `\textit`, `\emph`, `\texttt`, `\textsf`, `\underline`, `\textcolor{red}{..}`.
-- Karakter khusus: `\%`, `\&`, `\#`, `\_`, `\{`, `\}`, `~`, `--`, huruf beraksen (é, ü).
-- Daftar bernomor: tulis sebagai baris biasa, `1. Langkah satu` (baris baru) `2. Langkah dua`.
+## 5. Alur Kerja
 
-**Mode matematika**
-- `\frac \dfrac \tfrac \cfrac \binom \sqrt{x} \sqrt[n]{x}`, pangkat/indeks, `f'(x)`
-- `\sum \prod \int \iint \iiint \oint \bigcup \bigcap` (`\limits`/`\nolimits`), `\lim \max \min \sup \inf \det \gcd \operatorname{..}`
-- `\left( \right)`, `\left. \right|`, `\middle|`, `\big`…`\Bigg`
-- `matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases aligned gathered array{c|c}` (`&`, `\\`, `\hline`)
-- Aksen: `\hat \bar \vec \dot \ddot \tilde \overline \underline \widehat \overrightarrow \overbrace{..}^{..} \underbrace{..}_{..}`
-- Simbol: huruf Yunani, `\le \ge \ne \approx \equiv \in \subset \cup \cap \to \Rightarrow \iff \infty \partial \nabla \pm \times \div \cdot \angle \degree \perp \parallel \therefore`
-- Font: `\mathbb \mathbf \mathrm \mathcal \mathfrak \mathscr \mathsf \mathtt \boldsymbol \bm`
-- `\text{..}`, `\color{red}`, `\boxed{..}`, `\overset`, `\underset`, `\stackrel`, `\phantom`, spasi `\, \; \quad \qquad`, `\pmod{n}`
-- **Unicode** (α β γ θ π ≤ ≥ ≠ ± × ° ∠ ⊥ ∞ …) otomatis diubah ke perintah LaTeX yang setara, jadi `Sudut α = 40°` langsung bisa dipakai.
+1. **Pisahkan teks narasi dan rumus:** identifikasi bagian mana yang merupakan teks biasa (tetap ditulis native di dokumen) dan bagian mana yang merupakan ekspresi/persamaan matematika.
+2. **Render ekspresi matematika saja (`mode: "math"`):**
+   - Gunakan `"display": "0"` dan `"size": "20"` sampai `"22"` untuk rumus sebaris (*inline*).
+   - Gunakan `"display": "1"` dan `"size": "32"` sampai `"40"` untuk rumus blok (*display*).
+   - Selalu gunakan `"bg": "white"` (atau sesuaikan warna latar kotak dokumen), kecuali pengguna meminta latar transparan.
+3. **Verifikasi hasil:** periksa `res["errors"]` dan `res["engine"]`. Jika ada error, perbaiki sintaks LaTeX dan render ulang.
+4. **Gabungkan dengan teks native di dokumen tujuan:**
+   - **HTML:** tulis narasi di `<p>`, sisipkan gambar inline dengan `<img src="data:image/png;base64,..." alt="..." style="height:1.15em; vertical-align:middle;">`, dan gambar blok di `<div style="text-align:center;">...</div>`.
+   - **DOCX (`python-docx`):** tulis teks narasi dengan `p.add_run("...")`, lalu sisipkan gambar inline di paragraf yang sama memakai `p.add_run().add_picture("rumus_inline.png", height=Pt(14))`. Untuk rumus blok, buat paragraf rata tengah tersendiri.
+   - **Chat:** tampilkan atau sediakan file gambar langsung kepada pengguna. Jangan menautkan URL `taraka.id` kecuali diminta secara eksplisit.
 
-**Tidak didukung:** TikZ, chemfig, siunitx, `\newcommand`/`\def`, `\section`, `itemize`/`enumerate`, `tabular`, `\includegraphics`, `\cite`/`\ref`.
-Untuk diagram, pakai skill **geogebra-img**.
-Perintah yang tidak dikenal tetap menghasilkan gambar, sedangkan pesan errornya dicetak merah di bawah gambar dan tercatat di `errors`.
+## 6. Pemecahan Masalah (Gotchas)
 
-Cadangan **mathtext** (hanya bila LaTeX tidak ada) tidak mendukung `align`, `cases`, matriks, `\text`, `\textbf`, dan `\left...\right` multibaris.
-Bila `engine` = `mathtext`, sederhanakan rumusnya atau pecah menjadi beberapa gambar.
-
----
-
-## 5. Contoh Siap Pakai
-
-```bash
-L=scripts/latex_img.py
-python3 $L --tex 'Akar dari $x^2-5x+6=0$ adalah $x=2$ dan $x=3$.' --bg white -o 1.png
-python3 $L --tex 'Rumus kuadrat:
-$$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$
-dengan $a\neq 0$.' --bg white -o 2.png
-python3 $L --tex "Diketahui \$f(x)=3x^2+2x\$, maka \$f'(x)=6x+2\$ dan \$\\int_0^1 f(x)\\,dx=2\$." --wrap 420 --bg white -o 3.png
-python3 $L --tex '\textbf{Teorema Pythagoras.} Pada segitiga siku-siku berlaku \[a^2+b^2=c^2.\]' --bg white -o 4.png
-python3 $L --tex 'Sistem:
-\begin{align*}2x+y&=5\\x-y&=1\end{align*}
-Jadi $x=2$, $y=1$.' --bg white -o 5.png
-python3 $L --tex '\frac{-b\pm\sqrt{b^2-4ac}}{2a}' --size 48 --bg white -o 6.png
-python3 $L --tex 'f(x)=\begin{cases}x^2 & x\ge0\\-x & x<0\end{cases}' --bg white -o 7.png
-python3 $L --tex '\angle ABC = 40\degree' --display 0 --size 22 --bg white -o sebaris.png   # untuk disisip di tengah teks
-```
-
-Catatan shell: di dalam kutip tunggal, `'` tidak bisa ditulis. Untuk `f'(x)` pakai kutip ganda dengan `\$` dan `\\` seperti contoh 3, atau simpan teksnya ke file lalu pakai `--tex-file`.
-
----
-
-## 6. Alur Kerja
-
-1. **Tentukan konten:** teks + rumus (bungkus rumus dengan `$...$` / `$$...$$`) atau rumus tunggal (tanpa `$`).
-2. **Atur keterbacaan:**
-   - Tambahkan `--bg white`, kecuali pengguna meminta latar transparan.
-   - Teks panjang (soal/penjelasan): **selalu `--wrap 600`** atau selebar tampilan tujuan.
-   - Rumus yang disisipkan di tengah baris teks: `--display 0 --size 20` sampai `24`.
-3. **Jalankan skrip**, lalu baca JSON-nya. Bila `errors` tidak kosong, perbaiki sumber LaTeX dan jalankan ulang.
-4. **Periksa hasil secara visual** dengan membuka PNG-nya, terutama untuk teks panjang dan `align`.
-5. **Pakai gambarnya:**
-   - DOCX: sisipkan PNG (`python-docx` → `add_picture`). Lebar cetak ≈ lebar px ÷ 96 inci pada 96 dpi.
-   - HTML/artifact: data URI base64 `<img src="data:image/png;base64,..." alt="..." style="vertical-align:middle">`
-   - Chat: kirim file PNG-nya.
-   - Selalu beri `alt` yang mudah dibaca manusia, tanpa kode LaTeX mentah, mis. `alt="Akar dari x² − 5x + 6 = 0 adalah x = 2 dan x = 3"`.
-6. Untuk banyak gambar sekaligus, panggil dari Python:
-   ```python
-   import sys; sys.path.insert(0, "<folder skill>/scripts")
-   from latex_img import run
-   res = run({"tex": r"Jika $x=2$, maka $x^2=4$.", "bg": "white", "wrap": "600", "format": "png"}, "out/r1.png")
-   assert not res["errors"], res["errors"]
-   ```
-
----
-
-## 7. Pemecahan Masalah
-
-| Gejala | Penyebab | Perbaikan |
-|---|---|---|
-| Seluruh kalimat miring dan spasi hilang | Tidak ada penanda `$`, jadi terbaca sebagai `math` | Bungkus rumus dengan `$...$` atau tambahkan `--mode text` |
-| `penutup $ tidak ditemukan` | Jumlah `$` ganjil | Pasangkan setiap `$`; tulis `\$` untuk tanda dolar |
-| `Undefined control sequence` | Perintah salah ketik atau tidak tersedia | Periksa ejaan; hindari makro kustom |
-| `+` hilang / rumus setelah `&` terpotong (gaya URL) | Tidak di-encode | `+`→`%2B`, `&`→`%26`, atau pakai gaya `--tex` |
-| Gambar terlalu lebar | Teks panjang tanpa batas | Tambahkan `--wrap 600` atau `--w` |
-| Tidak terbaca di tema gelap | Latar transparan | `--bg white` |
-| `engine: mathtext` dan rumus rusak | LaTeX tidak terpasang | Sederhanakan rumus, atau pasang TeX Live (`texlive-latex-extra`, `poppler-utils`) bila lingkungan mengizinkan |
-
-*Opsional:* jika jaringan ke `https://taraka.id/ggb/latex.php` tersedia dan pengguna meminta URL gambar langsung (bukan file), URL dengan parameter yang sama tetap bisa dipakai.
+- **Seluruh kalimat ikut terender jadi gambar:** jangan kirim teks narasi ke `latex_img.py`. Pisahkan narasi sebagai teks native dan kirim ekspresi matematikanya saja dengan `"mode": "math"`.
+- **Ukuran rumus inline tidak sejajar dengan teks:** atur `vertical-align: middle` dan `height` berbasis `em` di HTML, atau gunakan `height=Pt(13)` sampai `Pt(15)` di `python-docx`.
+- **Tidak terbaca di tema gelap:** latar masih transparan. Set `"bg": "white"`.
+- **`engine: mathtext` dan rumus kompleks gagal:** lingkungan tidak memiliki `pdflatex`/`xelatex`. Sederhanakan sintaks rumus atau pecah menjadi beberapa bagian.
